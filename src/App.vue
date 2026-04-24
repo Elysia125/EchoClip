@@ -172,8 +172,19 @@ let resizeTimer: ReturnType<typeof setTimeout> | null = null;
 function handleWindowResize() {
   if (resizeTimer) clearTimeout(resizeTimer);
   resizeTimer = setTimeout(async () => {
-    const size = await getCurrentWindow().innerSize();
-    if (size.width > 0 && size.height > 0) await setWindowSize(size.width, size.height);
+    try {
+      const win = getCurrentWindow();
+      const physicalSize = await win.innerSize();
+      const scaleFactor = await win.scaleFactor();
+      // 保存逻辑像素（innerSize 返回物理像素，需要转换）
+      const logicalWidth = Math.round(physicalSize.width / scaleFactor);
+      const logicalHeight = Math.round(physicalSize.height / scaleFactor);
+      if (logicalWidth > 0 && logicalHeight > 0) {
+        await setWindowSize(logicalWidth, logicalHeight);
+      }
+    } catch (e) {
+      console.error("[App] 保存窗口大小失败:", e);
+    }
   }, 500);
 }
 
@@ -182,7 +193,13 @@ onMounted(async () => {
     await loadSettings();
     await refreshList();
     await startListening(refreshList);
-    await registerGlobalShortcut(config.value.shortcutKey);
+    // 快捷键注册单独 try/catch，不阻塞其他初始化
+    try {
+      await registerGlobalShortcut(config.value.shortcutKey);
+      console.log("[App] ✅ 初始全局快捷键注册完成:", config.value.shortcutKey);
+    } catch (e) {
+      console.error("[App] ❌ 初始全局快捷键注册失败:", e);
+    }
     if (config.value.autoCleanupDays > 0) { await autoCleanup(config.value.autoCleanupDays); await refreshList(); }
     // 恢复窗口大小
     if (config.value.windowWidth && config.value.windowHeight) {
@@ -195,36 +212,51 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div
-    class="h-screen w-screen flex flex-col rounded-xl overflow-hidden shadow-2xl"
+  <div class="h-screen w-screen flex flex-col rounded-xl overflow-hidden shadow-2xl"
     :style="{ backgroundImage: config.bgImageUrl ? `url(${config.bgImageUrl})` : 'none', backgroundSize: 'cover', backgroundPosition: 'center' }"
-    @keydown="handleKeydown"
-  >
+    @keydown="handleKeydown">
     <!-- 毛玻璃遮罩层 -->
     <div class="absolute inset-0 transition-all duration-200"
-      :style="{ backgroundColor: `rgba(255, 255, 255, ${config.bgOpacity / 100})`, backdropFilter: config.bgImageUrl && config.bgOpacity > 40 ? `blur(${Math.max(0, (config.bgOpacity - 40) / 10)}px)` : 'none' }"
-    />
+      :style="{ backgroundColor: `rgba(255, 255, 255, ${config.bgOpacity / 100})`, backdropFilter: config.bgImageUrl && config.bgOpacity > 40 ? `blur(${Math.max(0, (config.bgOpacity - 40) / 10)}px)` : 'none' }" />
 
     <!-- 内容层 -->
     <div class="relative z-10 flex flex-col h-full">
       <TitleBar />
 
       <!-- 搜索栏与工具栏 -->
-      <header class="h-12 backdrop-blur-md bg-white/40 dark:bg-gray-800/40 flex items-center px-4 gap-3 border-b border-white/20">
-        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><path d="M21 21L16.65 16.65" stroke-linecap="round" /></svg>
-        <input v-model="searchQuery" :placeholder="activeMainTab === 'clipboard' ? '搜索历史记录...' : activeMainTab === 'express' ? '搜索表情...' : '搜索短语...'" class="flex-1 bg-transparent outline-none text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400" @input="handleSearch" />
+      <header
+        class="h-12 backdrop-blur-md bg-white/40 dark:bg-gray-800/40 flex items-center px-4 gap-3 border-b border-white/20">
+        <svg class="w-4 h-4 text-gray-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="M21 21L16.65 16.65" stroke-linecap="round" />
+        </svg>
+        <input v-model="searchQuery"
+          :placeholder="activeMainTab === 'clipboard' ? '搜索历史记录...' : activeMainTab === 'express' ? '搜索表情...' : '搜索短语...'"
+          class="flex-1 bg-transparent outline-none text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400"
+          @input="handleSearch" />
 
         <!-- 剪贴板模式工具按钮 -->
         <template v-if="activeMainTab === 'clipboard'">
-          <button v-if="selectMode && selectedIds.size > 0" @click="handleBatchDelete" class="text-xs px-2 py-1 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500 transition-colors">删除({{ selectedIds.size }})</button>
-          <button v-if="selectMode && selectedIds.size >= 2" @click="handleMerge" class="text-xs px-2 py-1 rounded hover:bg-blue-100 dark:hover:bg-blue-900/30 text-blue-500 transition-colors">合并</button>
-          <button v-if="selectMode" @click="toggleSelectAll" class="text-xs px-2 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 transition-colors">全选</button>
-          <button @click="toggleSelectMode" class="text-xs px-2 py-1 rounded transition-colors" :class="selectMode ? 'bg-[var(--theme-color)] text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500'">多选</button>
-          <button v-if="!selectMode" @click="handleClear" class="text-xs px-2 py-1 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500 transition-colors">清空</button>
+          <button v-if="selectMode && selectedIds.size > 0" @click="handleBatchDelete"
+            class="text-xs px-2 py-1 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500 transition-colors">删除({{
+              selectedIds.size }})</button>
+          <button v-if="selectMode && selectedIds.size >= 2" @click="handleMerge"
+            class="text-xs px-2 py-1 rounded hover:bg-blue-100 dark:hover:bg-blue-900/30 text-blue-500 transition-colors">合并</button>
+          <button v-if="selectMode" @click="toggleSelectAll"
+            class="text-xs px-2 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 transition-colors">全选</button>
+          <button @click="toggleSelectMode" class="text-xs px-2 py-1 rounded transition-colors"
+            :class="selectMode ? 'bg-[var(--theme-color)] text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500'">多选</button>
+          <button v-if="!selectMode" @click="handleClear"
+            class="text-xs px-2 py-1 rounded hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500 transition-colors">清空</button>
         </template>
-        <button @click="showSettings = !showSettings" class="w-7 h-7 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
-          <svg class="w-4 h-4 text-gray-500 transition-transform" :class="{ 'rotate-90': showSettings }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.08a2 2 0 01-1-1.74v-.5a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2z" /><circle cx="12" cy="12" r="3" />
+        <button @click="showSettings = !showSettings"
+          class="w-7 h-7 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+          <svg class="w-4 h-4 text-gray-500 transition-transform" :class="{ 'rotate-90': showSettings }"
+            viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path
+              d="M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.08a2 2 0 01-1-1.74v-.5a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2z" />
+            <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
       </header>
@@ -234,7 +266,8 @@ onMounted(async () => {
         <!-- 剪贴板列表 -->
         <section v-if="activeMainTab === 'clipboard'" class="flex-1 flex flex-col overflow-hidden">
           <!-- 类型过滤 Tab -->
-          <div class="flex items-center gap-1 px-4 py-1.5 border-b border-gray-100 dark:border-gray-800 bg-white/30 dark:bg-gray-900/30">
+          <div
+            class="flex items-center gap-1 px-4 py-1.5 border-b border-gray-100 dark:border-gray-800 bg-white/30 dark:bg-gray-900/30">
             <button v-for="tab in [
               { key: 'all', label: '全部', icon: '📋' },
               { key: 'text', label: '文本', icon: '📝' },
@@ -242,35 +275,34 @@ onMounted(async () => {
               { key: 'favorites', label: '收藏', icon: '⭐' },
             ]" :key="tab.key" @click="activeClipSubTab = tab.key as any; focusedIndex = -1"
               class="px-3 py-1 text-xs rounded-full transition-colors"
-              :class="activeClipSubTab === tab.key ? 'bg-[var(--theme-color)] text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'"
-            >{{ tab.icon }} {{ tab.label }}</button>
+              :class="activeClipSubTab === tab.key ? 'bg-[var(--theme-color)] text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'">{{
+              tab.icon }} {{ tab.label }}</button>
           </div>
 
           <!-- 列表区域 -->
           <div class="flex-1 overflow-y-auto">
             <div v-if="isLoading" class="flex items-center justify-center h-full">
               <div class="flex flex-col items-center gap-2">
-                <div class="w-6 h-6 border-2 border-[var(--theme-color)] border-t-transparent rounded-full animate-spin" />
+                <div
+                  class="w-6 h-6 border-2 border-[var(--theme-color)] border-t-transparent rounded-full animate-spin" />
                 <span class="text-xs text-gray-400">加载中...</span>
               </div>
             </div>
             <div v-else-if="filteredItems.length === 0" class="flex items-center justify-center h-full">
               <div class="text-center">
                 <p class="text-4xl mb-2">📋</p>
-                <p class="text-sm text-gray-400">{{ searchQuery ? "没有找到匹配的记录" : activeClipSubTab === 'favorites' ? '还没有收藏记录' : "还没有剪贴板记录" }}</p>
+                <p class="text-sm text-gray-400">{{ searchQuery ? "没有找到匹配的记录" : activeClipSubTab === 'favorites' ?
+                  '还没有收藏记录' :
+                  "还没有剪贴板记录" }}</p>
                 <p class="text-xs text-gray-300 mt-1">复制内容后会自动出现在这里</p>
               </div>
             </div>
             <div v-else>
-              <ClipboardItemComponent v-for="(item, idx) in filteredItems" :key="item.id"
-                :item="item" :image-url="imageUrls.get(item.id)"
-                :select-mode="selectMode" :is-selected="selectedIds.has(item.id)"
-                :is-focused="focusedIndex === idx"
-                :data-idx="idx"
-                @paste="handlePaste" @delete="handleDelete" @toggle-pin="handleTogglePin"
-                @toggle-favorite="handleToggleFavorite" @toggle-select="handleToggleSelect"
-                @edit="openEditDialog" @ocr="handleOcr"
-              />
+              <ClipboardItemComponent v-for="(item, idx) in filteredItems" :key="item.id" :item="item"
+                :image-url="imageUrls.get(item.id)" :select-mode="selectMode" :is-selected="selectedIds.has(item.id)"
+                :is-focused="focusedIndex === idx" :data-idx="idx" @paste="handlePaste" @delete="handleDelete"
+                @toggle-pin="handleTogglePin" @toggle-favorite="handleToggleFavorite"
+                @toggle-select="handleToggleSelect" @edit="openEditDialog" @ocr="handleOcr" />
             </div>
           </div>
         </section>
@@ -297,9 +329,10 @@ onMounted(async () => {
           { key: 'phrases', label: '短语', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 2v6h6M16 13H8M16 17H8M10 9H8' },
         ]" :key="tab.key" @click="activeMainTab = tab.key as any; focusedIndex = -1"
           class="flex-1 h-full flex items-center justify-center gap-1.5 text-xs transition-colors"
-          :class="activeMainTab === tab.key ? 'text-[var(--theme-color)] font-medium' : 'text-gray-400 hover:text-gray-600'"
-        >
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path :d="tab.icon" /></svg>
+          :class="activeMainTab === tab.key ? 'text-[var(--theme-color)] font-medium' : 'text-gray-400 hover:text-gray-600'">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path :d="tab.icon" />
+          </svg>
           {{ tab.label }}
         </button>
       </footer>
@@ -310,25 +343,35 @@ onMounted(async () => {
       <div class="w-96 bg-white dark:bg-gray-800 rounded-xl shadow-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold text-gray-800 dark:text-gray-200">✏️ 编辑内容</h3>
-          <button @click="editingItem = null" class="w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18L18 6M6 6L18 18" stroke-linecap="round" /></svg>
+          <button @click="editingItem = null"
+            class="w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 18L18 6M6 6L18 18" stroke-linecap="round" />
+            </svg>
           </button>
         </div>
-        <textarea v-model="editContent" rows="6" class="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-600 bg-transparent focus:outline-none focus:border-[var(--theme-color)] resize-none" />
+        <textarea v-model="editContent" rows="6"
+          class="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-600 bg-transparent focus:outline-none focus:border-[var(--theme-color)] resize-none" />
         <div class="flex gap-2">
-          <button @click="editingItem = null" class="flex-1 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">取消</button>
-          <button @click="confirmEdit" class="flex-1 py-2 text-sm rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity">保存</button>
+          <button @click="editingItem = null"
+            class="flex-1 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">取消</button>
+          <button @click="confirmEdit"
+            class="flex-1 py-2 text-sm rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity">保存</button>
         </div>
       </div>
     </div>
 
     <!-- OCR 结果弹窗 -->
-    <div v-if="showOcrResult" class="absolute inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
+    <div v-if="showOcrResult"
+      class="absolute inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
       <div class="w-96 bg-white dark:bg-gray-800 rounded-xl shadow-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold text-gray-800 dark:text-gray-200">🔍 OCR 识别结果</h3>
-          <button @click="showOcrResult = false" class="w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18L18 6M6 6L18 18" stroke-linecap="round" /></svg>
+          <button @click="showOcrResult = false"
+            class="w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 18L18 6M6 6L18 18" stroke-linecap="round" />
+            </svg>
           </button>
         </div>
         <div v-if="ocrLoading" class="flex items-center justify-center py-8">
@@ -337,7 +380,8 @@ onMounted(async () => {
         <div v-else class="p-3 max-h-48 overflow-y-auto bg-gray-50 dark:bg-gray-900 rounded-lg">
           <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{{ ocrResult }}</p>
         </div>
-        <button v-if="ocrResult && !ocrLoading" @click="copyOcrResult" class="w-full py-2 text-sm rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity">复制结果</button>
+        <button v-if="ocrResult && !ocrLoading" @click="copyOcrResult"
+          class="w-full py-2 text-sm rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity">复制结果</button>
       </div>
     </div>
   </div>

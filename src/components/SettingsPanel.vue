@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted, onUnmounted, watch } from "vue";
 import { useSettings, isListeningPaused, type DarkMode } from "../composables/useSettings";
 import { registerGlobalShortcut, unregisterGlobalShortcut } from "../composables/useGlobalShortcut";
 import { enable, disable } from "@tauri-apps/plugin-autostart";
@@ -57,12 +57,6 @@ async function handleAutoStartToggle(val: boolean) {
   }
 }
 
-/// 开始捕获快捷键
-function startCaptureShortcut() {
-  isCapturingShortcut.value = true;
-  capturedShortcut.value = "";
-}
-
 /// 将 KeyboardEvent 转换为快捷键字符串
 function formatShortcut(e: KeyboardEvent): string {
   const parts: string[] = [];
@@ -82,9 +76,29 @@ function formatShortcut(e: KeyboardEvent): string {
   return parts.join("+");
 }
 
-/// 捕获按键
-async function handleShortcutKeydown(e: KeyboardEvent) {
+/// 开始捕获快捷键 — 注册 document 级键盘监听
+function startCaptureShortcut() {
+  isCapturingShortcut.value = true;
+  capturedShortcut.value = "";
+  console.log("[Settings] 开始捕获快捷键，请按下组合键...");
+}
+
+/// 停止捕获快捷键 — 移除 document 级键盘监听
+function stopCapture() {
+  isCapturingShortcut.value = false;
+  capturedShortcut.value = "";
+}
+
+/// 全局键盘事件处理器（绑定在 document 上）
+function onDocumentKeydown(e: KeyboardEvent) {
   if (!isCapturingShortcut.value) return;
+
+  // 必须包含至少一个修饰键
+  const hasMod = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey;
+  const modKeys = ["Control", "Alt", "Shift", "Meta"];
+  const hasNormalKey = !modKeys.includes(e.key);
+
+  if (!hasMod || !hasNormalKey) return;
 
   e.preventDefault();
   e.stopPropagation();
@@ -92,43 +106,57 @@ async function handleShortcutKeydown(e: KeyboardEvent) {
   const shortcut = formatShortcut(e);
   if (!shortcut) return;
 
-  // 必须包含至少一个修饰键 + 一个普通键
-  const hasMod = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey;
-  const modKeys = ["Control", "Alt", "Shift", "Meta"];
-  const hasNormalKey = !modKeys.includes(e.key);
+  console.log("[Settings] 捕获到快捷键:", shortcut);
+  capturedShortcut.value = shortcut;
+  isCapturingShortcut.value = false;
 
-  if (hasMod && hasNormalKey) {
-    capturedShortcut.value = shortcut;
-    isCapturingShortcut.value = false;
+  // 异步执行快捷键变更
+  applyShortcutChange(shortcut);
+}
 
+/// 异步执行快捷键变更
+async function applyShortcutChange(shortcut: string) {
+  const oldKey = config.value.shortcutKey;
+  console.log("[Settings] 快捷键变更:", oldKey, "→", shortcut);
+
+  // 第一步：注销旧快捷键
+  try {
+    await unregisterGlobalShortcut(oldKey);
+    console.log("[Settings] ✅ 旧快捷键注销成功");
+  } catch (e) {
+    console.error("[Settings] ⚠️ 旧快捷键注销失败（继续尝试注册新键）:", e);
+  }
+
+  // 第二步：注册新快捷键
+  try {
+    await registerGlobalShortcut(shortcut);
+    console.log("[Settings] ✅ 新快捷键注册成功，保存到设置");
+    await setShortcutKey(shortcut);
+  } catch (regErr) {
+    console.error("[Settings] ❌ 新快捷键注册失败:", regErr);
+    // 回滚：重新注册旧快捷键
     try {
-      const oldKey = config.value.shortcutKey;
-      await unregisterGlobalShortcut(oldKey);
-      try {
-        await registerGlobalShortcut(shortcut);
-        await setShortcutKey(shortcut);
-      } catch (regErr) {
-        console.error("快捷键注册失败，回滚中:", regErr);
-        // 回滚：重新注册旧快捷键
-        try {
-          await registerGlobalShortcut(oldKey);
-        } catch (rollbackErr) {
-          console.error("回滚注册旧快捷键也失败:", rollbackErr);
-        }
-        capturedShortcut.value = "";
-      }
-    } catch (err) {
-      console.error("快捷键设置失败:", err);
-      capturedShortcut.value = "";
+      await registerGlobalShortcut(oldKey);
+      console.log("[Settings] ✅ 回滚成功，旧快捷键已恢复:", oldKey);
+    } catch (rollbackErr) {
+      console.error("[Settings] ❌ 回滚也失败，所有快捷键已丢失！:", rollbackErr);
     }
+    capturedShortcut.value = "";
+    alert(`快捷键 "${shortcut}" 注册失败，可能是格式不支持或已被其他程序占用。\n错误: ${regErr}`);
   }
 }
 
-/// 取消捕获
-function cancelCapture() {
-  isCapturingShortcut.value = false;
-  capturedShortcut.value = "";
-}
+// 组件挂载时注册全局键盘监听
+onMounted(() => {
+  document.addEventListener("keydown", onDocumentKeydown, true);
+  console.log("[Settings] 全局键盘监听已注册");
+});
+
+// 组件卸载时移除全局键盘监听
+onUnmounted(() => {
+  document.removeEventListener("keydown", onDocumentKeydown, true);
+  console.log("[Settings] 全局键盘监听已移除");
+});
 
 async function handleSelectBackground() {
   try {
@@ -198,7 +226,6 @@ async function handleImport() {
 <template>
   <div
     class="h-full w-72 bg-white/90 dark:bg-gray-900/90 backdrop-blur-md border-l border-gray-200/50 dark:border-gray-700/50 overflow-y-auto p-4"
-    @keydown="handleShortcutKeydown"
   >
     <!-- 头部 -->
     <div class="flex items-center justify-between mb-6">
@@ -302,7 +329,7 @@ async function handleImport() {
           请按下快捷键组合...
         </div>
         <button
-          @click="cancelCapture"
+          @click="stopCapture"
           class="w-full py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
         >
           取消

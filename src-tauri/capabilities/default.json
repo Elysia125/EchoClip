@@ -13,6 +13,8 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-is-visible",
     "core:window:allow-close",
+    "core:window:allow-set-size",
+    "core:window:allow-inner-size",
     "opener:default",
     "clipboard-manager:default",
     "clipboard-manager:allow-read-text",
@@ -38,17 +40,33 @@
     "global-shortcut:default",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
+    "global-shortcut:allow-unregister-all",
+    "global-shortcut:allow-is-registered",
     "fs:default",
-    "fs:allow-write-file",
-    "fs:allow-write-text-file",
-    "fs:allow-read-file",
-    "fs:allow-read-text-file",
-    "fs:allow-read-dir",
-    "fs:allow-exists",
     "fs:allow-mkdir",
     "fs:allow-remove",
     "fs:allow-rename",
     "fs:allow-copy-file",
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-write-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
     "fs:read-all",

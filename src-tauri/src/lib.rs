@@ -173,44 +173,22 @@ fn clipboard_has_image() -> bool {
 async fn ocr_image(path: String) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
-        let escaped_path = path.replace("'", "''");
-        let ps_script = format!(
-            r#"
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$asyncInfo = [Windows.Storage.StorageFile]::GetFileFromPathAsync('{}')
-$task = $asyncInfo.GetAwaiter()
-while (-not $task.IsCompleted) {{ Start-Sleep -Milliseconds 50 }}
-$file = $task.GetResult()
-$ocrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-$stream = $file.OpenAsync([Windows.Storage.FileAccessMode]::Read).GetAwaiter().GetResult()
-$decoder = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream).GetAwaiter().GetResult()
-$bmp = $decoder.GetSoftwareBitmapAsync().GetAwaiter().GetResult()
-$result = $ocrEngine.RecognizeAsync($bmp).GetAwaiter().GetResult()
-$result.Text
-"#,
-            escaped_path
-        );
-
-        // 使用 spawn_blocking 将同步阻塞的进程调用移到专用线程，避免阻塞 tokio 运行时
-        let result = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-                .output()
-                .map_err(|e| format!("执行 OCR 失败: {}", e))
-        })
+        // 使用原生 WinRT OCR API（比 PowerShell 快 10 倍以上）
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            tokio::task::spawn_blocking(move || {
+                win_ocr::ocr(&path)
+                    .map_err(|e| format!("OCR 识别失败: {}", e))
+            })
+        )
         .await
+        .map_err(|_| "OCR 识别超时（15秒），请重试或使用更小的图片".to_string())?
         .map_err(|e| format!("OCR 任务执行异常: {}", e))??;
 
-        if result.status.success() {
-            let text = String::from_utf8_lossy(&result.stdout).trim().to_string();
-            if text.is_empty() {
-                return Err("未识别到文字内容".to_string());
-            }
-            Ok(text)
-        } else {
-            let err = String::from_utf8_lossy(&result.stderr);
-            Err(format!("OCR 识别失败: {}", err))
+        if result.is_empty() {
+            return Err("未识别到文字内容".to_string());
         }
+        Ok(result)
     }
 
     #[cfg(not(target_os = "windows"))]
