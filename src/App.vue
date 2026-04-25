@@ -57,10 +57,9 @@ const imageViewerName = ref("");
 const copyNotifyVisible = ref(false);
 const copyNotifyMessage = ref("");
 const copyNotifyType = ref<"success" | "warning" | "info">("success");
-let notifyTimer: ReturnType<typeof setTimeout> | null = null;
 
 /// 拖拽排序（使用鼠标事件，非 HTML5 drag API）
-const { dragState, startDrag, isDropTarget, isDragging } = useDragSort((fromIdx, toIdx) => {
+const { startDrag, isDropTarget, isDragging } = useDragSort((fromIdx, toIdx) => {
   // 执行实际重排序：操作 items 数组
   const fromItem = filteredItems.value[fromIdx];
   const toItem = filteredItems.value[toIdx];
@@ -307,8 +306,7 @@ onMounted(async () => {
           <circle cx="11" cy="11" r="8" />
           <path d="M21 21L16.65 16.65" stroke-linecap="round" />
         </svg>
-        <input v-model="searchQuery"
-          :placeholder="searchPlaceholder"
+        <input v-model="searchQuery" :placeholder="searchPlaceholder"
           class="flex-1 bg-transparent outline-none text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400"
           @input="handleSearch" />
 
@@ -352,7 +350,7 @@ onMounted(async () => {
             ]" :key="tab.key" @click="activeClipSubTab = tab.key as any; focusedIndex = -1"
               class="px-3 py-1 text-xs rounded-full transition-colors"
               :class="activeClipSubTab === tab.key ? 'bg-[var(--theme-color)] text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'">{{
-              tab.icon }} {{ tab.label }}</button>
+                tab.icon }} {{ tab.label }}</button>
           </div>
 
           <!-- 列表区域 -->
@@ -374,34 +372,17 @@ onMounted(async () => {
               </div>
             </div>
             <div v-else class="clipboard-list">
-              <div
-                v-for="(item, idx) in filteredItems"
-                :key="item.id"
-                :data-idx="idx"
-                class="clipboard-item-wrapper"
+              <div v-for="(item, idx) in filteredItems" :key="item.id" :data-idx="idx" class="clipboard-item-wrapper"
                 :class="{
                   'drop-target': isDropTarget(idx),
                   'dragging-item': isDragging(idx),
-                }"
-              >
-                <ClipboardItemComponent
-                  :item="item"
-                  :image-url="imageUrls.get(item.id)"
-                  :select-mode="selectMode"
-                  :is-selected="selectedIds.has(item.id)"
-                  :is-focused="focusedIndex === idx"
-                  :is-drop-target="isDropTarget(idx)"
-                  :is-dragging="isDragging(idx)"
-                  @paste="handlePaste"
-                  @delete="handleDelete"
-                  @toggle-pin="handleTogglePin"
-                  @toggle-favorite="handleToggleFavorite"
-                  @toggle-select="handleToggleSelect"
-                  @edit="openEditDialog"
-                  @ocr="handleOcr"
-                  @preview-image="handlePreviewImage"
-                  @drag-start="handleDragStart(idx, $event)"
-                />
+                }">
+                <ClipboardItemComponent :item="item" :image-url="imageUrls.get(item.id)" :select-mode="selectMode"
+                  :is-selected="selectedIds.has(item.id)" :is-focused="focusedIndex === idx"
+                  :is-drop-target="isDropTarget(idx)" :is-dragging="isDragging(idx)" @paste="handlePaste"
+                  @delete="handleDelete" @toggle-pin="handleTogglePin" @toggle-favorite="handleToggleFavorite"
+                  @toggle-select="handleToggleSelect" @edit="openEditDialog" @ocr="handleOcr"
+                  @preview-image="handlePreviewImage" @drag-start="handleDragStart(idx, $event)" />
               </div>
             </div>
           </div>
@@ -504,19 +485,11 @@ onMounted(async () => {
     </div>
 
     <!-- 图片预览大图 -->
-    <ImageViewer
-      :visible="imageViewerVisible"
-      :image-url="imageViewerUrl"
-      :image-name="imageViewerName"
-      @close="closeImageViewer"
-    />
+    <ImageViewer :visible="imageViewerVisible" :image-url="imageViewerUrl" :image-name="imageViewerName"
+      @close="closeImageViewer" />
 
     <!-- 复制通知 -->
-    <CopyNotification
-      :visible="copyNotifyVisible"
-      :message="copyNotifyMessage"
-      :type="copyNotifyType"
-    />
+    <CopyNotification :visible="copyNotifyVisible" :message="copyNotifyMessage" :type="copyNotifyType" />
   </div>
 </template>
 

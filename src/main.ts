@@ -6,7 +6,7 @@ import "./assets/main.css";
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // 禁用 F12 开发者工具
-/*document.addEventListener("keydown", (e) => {
+document.addEventListener("keydown", (e) => {
   if (e.key === "F12") {
     e.preventDefault();
   }
@@ -17,6 +17,6 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
   if (e.ctrlKey && (e.key === "U" || e.key === "u")) {
     e.preventDefault();
   }
-});*/
+});
 
 createApp(App).mount("#app");
