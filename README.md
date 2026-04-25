@@ -146,8 +146,8 @@ clipboard-manager/
 
 ```bash
 # 克隆项目
-git clone <repo-url>
-cd clipboard-manager
+git clone https://gitee.com/elysia1250/clipboard.git
+cd clipboard
 
 # 安装前端依赖
 npm install
@@ -322,5 +322,5 @@ MIT License
 ---
 
 <p align="center">
-  Made with ❤️ by Xing
+  Made with ❤️ by Elysia
 </p>
