@@ -196,8 +196,8 @@ clipboard-manager/
 
 ```bash
 # 克隆项目
-git clone https://gitee.com/elysia1250/clipboard.git
-cd clipboard
+git clone https://github.com/Elysia125/EchoClip.git
+cd EchoClip
 
 # 安装前端依赖
 npm install
