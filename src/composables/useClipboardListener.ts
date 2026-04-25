@@ -5,12 +5,28 @@ import { insertClipboardItem, normalizeText } from "./useDatabase";
 import { invoke } from "@tauri-apps/api/core";
 import { ref } from "vue";
 import { isListeningPaused } from "./useSettings";
+import { loadFilterRulesForListener, matchesFilter } from "./useFilterRules";
 
 const isListening = ref(false);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let lastTextHash: string | null = null;
 let lastImageHash: string | null = null;
 let onChangeCallback: (() => void) | null = null;
+
+/// 过滤规则缓存
+let filterRulesCache: Awaited<ReturnType<typeof loadFilterRulesForListener>> | null = null;
+let filterRulesCacheTime = 0;
+const FILTER_CACHE_TTL = 30000; // 30秒刷新一次过滤规则缓存
+
+async function getFilterRules() {
+  const now = Date.now();
+  if (filterRulesCache && now - filterRulesCacheTime < FILTER_CACHE_TTL) {
+    return filterRulesCache;
+  }
+  filterRulesCache = await loadFilterRulesForListener();
+  filterRulesCacheTime = now;
+  return filterRulesCache;
+}
 
 export function useClipboardListener() {
   const startListening = async (onChange?: () => void) => {
@@ -59,6 +75,17 @@ export function useClipboardListener() {
         // 2. 没有图片，检测文本
         const text = await readText();
         if (text && text.trim()) {
+          // 检查过滤规则
+          try {
+            const rules = await getFilterRules();
+            if (rules.length > 0 && matchesFilter(text, rules)) {
+              console.log("[Clipboard] 内容被过滤规则忽略");
+              return;
+            }
+          } catch (e) {
+            console.warn("[Clipboard] 过滤规则检查失败:", e);
+          }
+
           const normalized = normalizeText(text);
           const hash = md5(normalized);
           if (hash !== lastTextHash) {

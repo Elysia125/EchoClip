@@ -1,4 +1,4 @@
-import { register, unregister, unregisterAll, isRegistered } from "@tauri-apps/plugin-global-shortcut";
+import { register, unregisterAll, isRegistered } from "@tauri-apps/plugin-global-shortcut";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /// 注册全局快捷键（错误会向上抛出，由调用方处理）

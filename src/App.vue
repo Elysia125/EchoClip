@@ -5,6 +5,11 @@ import ClipboardItemComponent from "./components/ClipboardItem.vue";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import ExpressPanel from "./components/ExpressPanel.vue";
 import QuickPhrasesPanel from "./components/QuickPhrasesPanel.vue";
+import CodeSnippetsPanel from "./components/CodeSnippetsPanel.vue";
+import FilterRulesPanel from "./components/FilterRulesPanel.vue";
+import PluginsPanel from "./components/PluginsPanel.vue";
+import ImageViewer from "./components/ImageViewer.vue";
+import CopyNotification from "./components/CopyNotification.vue";
 import {
   getClipboardHistory, searchClipboardHistory, deleteClipboardItem,
   togglePinClipboardItem, toggleFavoriteClipboardItem, updateClipboardItemContent,
@@ -15,18 +20,23 @@ import { useClipboardListener } from "./composables/useClipboardListener";
 import { pasteItem } from "./composables/usePasteAction";
 import { useSettings } from "./composables/useSettings";
 import { registerGlobalShortcut } from "./composables/useGlobalShortcut";
+import { useDragSort } from "./composables/useDragSort";
+import { useCustomCss } from "./composables/useCustomCss";
+import { usePlugins } from "./composables/usePlugins";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const { startListening } = useClipboardListener();
 const { config, loadSettings, setWindowSize } = useSettings();
+const { loadCustomCss } = useCustomCss();
+const { loadPlugins } = usePlugins();
 
 const items = ref<ClipboardItem[]>([]);
 const favoriteItems = ref<ClipboardItem[]>([]);
 const searchQuery = ref("");
 const showSettings = ref(false);
 const isLoading = ref(true);
-const activeMainTab = ref<"clipboard" | "express" | "phrases">("clipboard");
+const activeMainTab = ref<"clipboard" | "express" | "phrases" | "snippets" | "filter" | "plugins">("clipboard");
 const activeClipSubTab = ref<"all" | "text" | "image" | "favorites">("all");
 const selectMode = ref(false);
 const selectedIds = ref<Set<number>>(new Set());
@@ -37,6 +47,45 @@ const ocrLoading = ref(false);
 const ocrResult = ref("");
 const showOcrResult = ref(false);
 const imageUrls = ref<Map<number, string>>(new Map());
+
+/// 图片预览大图
+const imageViewerVisible = ref(false);
+const imageViewerUrl = ref("");
+const imageViewerName = ref("");
+
+/// 复制提醒通知
+const copyNotifyVisible = ref(false);
+const copyNotifyMessage = ref("");
+const copyNotifyType = ref<"success" | "warning" | "info">("success");
+let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+/// 拖拽排序（使用鼠标事件，非 HTML5 drag API）
+const { dragState, startDrag, isDropTarget, isDragging } = useDragSort((fromIdx, toIdx) => {
+  // 执行实际重排序：操作 items 数组
+  const fromItem = filteredItems.value[fromIdx];
+  const toItem = filteredItems.value[toIdx];
+  if (!fromItem || !toItem) return;
+  const srcIdx = items.value.findIndex(i => i.id === fromItem.id);
+  const dstIdx = items.value.findIndex(i => i.id === toItem.id);
+  if (srcIdx === -1 || dstIdx === -1 || srcIdx === dstIdx) return;
+  const [removed] = items.value.splice(srcIdx, 1);
+  // 移除后目标索引可能偏移
+  const newDstIdx = items.value.findIndex(i => i.id === toItem.id);
+  items.value.splice(fromIdx < toIdx ? newDstIdx + 1 : newDstIdx, 0, removed);
+});
+
+/// 拖拽手柄触发拖拽
+function handleDragStart(idx: number, e: MouseEvent) {
+  startDrag(idx, e);
+}
+
+/// 显示复制通知
+function showCopyNotify(message: string, type: "success" | "warning" | "info" = "success") {
+  copyNotifyMessage.value = message;
+  copyNotifyType.value = type;
+  copyNotifyVisible.value = true;
+  // 通知组件会自动隐藏
+}
 
 /// 加载图片条目的缩略图
 async function loadImageThumbnails(itemList: ClipboardItem[]) {
@@ -80,6 +129,7 @@ async function refreshList() {
 async function handlePaste(item: ClipboardItem) {
   if (selectMode.value) return;
   await pasteItem(item);
+  showCopyNotify(item.data_type === "image" ? "📷 图片已粘贴" : "📋 已粘贴到剪贴板", "success");
   await refreshList();
 }
 async function handleDelete(id: number) {
@@ -148,6 +198,17 @@ async function copyOcrResult() {
   if (!ocrResult.value) return;
   const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
   await writeText(ocrResult.value); showOcrResult.value = false;
+  showCopyNotify("OCR 结果已复制", "success");
+}
+
+/// 图片预览大图
+function handlePreviewImage(url: string, name?: string) {
+  imageViewerUrl.value = url;
+  imageViewerName.value = name || "图片预览";
+  imageViewerVisible.value = true;
+}
+function closeImageViewer() {
+  imageViewerVisible.value = false;
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -156,8 +217,21 @@ function handleSearch() {
   searchTimer = setTimeout(() => refreshList(), 300);
 }
 
+/// 搜索栏 placeholder
+const searchPlaceholder = computed(() => {
+  switch (activeMainTab.value) {
+    case "clipboard": return "搜索历史记录...";
+    case "express": return "搜索表情...";
+    case "phrases": return "搜索短语...";
+    case "snippets": return "搜索代码片段...";
+    case "filter": return "搜索过滤规则...";
+    case "plugins": return "搜索插件...";
+    default: return "搜索...";
+  }
+});
+
 function handleKeydown(e: KeyboardEvent) {
-  if (activeMainTab.value !== "clipboard" || editingItem.value || showOcrResult.value) return;
+  if (activeMainTab.value !== "clipboard" || editingItem.value || showOcrResult.value || imageViewerVisible.value) return;
   const list = filteredItems.value;
   if (list.length === 0) return;
   if (e.key === "ArrowDown") { e.preventDefault(); focusedIndex.value = Math.min(focusedIndex.value + 1, list.length - 1); scrollToFocused(); }
@@ -191,6 +265,8 @@ function handleWindowResize() {
 onMounted(async () => {
   try {
     await loadSettings();
+    await loadCustomCss();
+    await loadPlugins();
     await refreshList();
     await startListening(refreshList);
     // 快捷键注册单独 try/catch，不阻塞其他初始化
@@ -232,7 +308,7 @@ onMounted(async () => {
           <path d="M21 21L16.65 16.65" stroke-linecap="round" />
         </svg>
         <input v-model="searchQuery"
-          :placeholder="activeMainTab === 'clipboard' ? '搜索历史记录...' : activeMainTab === 'express' ? '搜索表情...' : '搜索短语...'"
+          :placeholder="searchPlaceholder"
           class="flex-1 bg-transparent outline-none text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400"
           @input="handleSearch" />
 
@@ -297,12 +373,36 @@ onMounted(async () => {
                 <p class="text-xs text-gray-300 mt-1">复制内容后会自动出现在这里</p>
               </div>
             </div>
-            <div v-else>
-              <ClipboardItemComponent v-for="(item, idx) in filteredItems" :key="item.id" :item="item"
-                :image-url="imageUrls.get(item.id)" :select-mode="selectMode" :is-selected="selectedIds.has(item.id)"
-                :is-focused="focusedIndex === idx" :data-idx="idx" @paste="handlePaste" @delete="handleDelete"
-                @toggle-pin="handleTogglePin" @toggle-favorite="handleToggleFavorite"
-                @toggle-select="handleToggleSelect" @edit="openEditDialog" @ocr="handleOcr" />
+            <div v-else class="clipboard-list">
+              <div
+                v-for="(item, idx) in filteredItems"
+                :key="item.id"
+                :data-idx="idx"
+                class="clipboard-item-wrapper"
+                :class="{
+                  'drop-target': isDropTarget(idx),
+                  'dragging-item': isDragging(idx),
+                }"
+              >
+                <ClipboardItemComponent
+                  :item="item"
+                  :image-url="imageUrls.get(item.id)"
+                  :select-mode="selectMode"
+                  :is-selected="selectedIds.has(item.id)"
+                  :is-focused="focusedIndex === idx"
+                  :is-drop-target="isDropTarget(idx)"
+                  :is-dragging="isDragging(idx)"
+                  @paste="handlePaste"
+                  @delete="handleDelete"
+                  @toggle-pin="handleTogglePin"
+                  @toggle-favorite="handleToggleFavorite"
+                  @toggle-select="handleToggleSelect"
+                  @edit="openEditDialog"
+                  @ocr="handleOcr"
+                  @preview-image="handlePreviewImage"
+                  @drag-start="handleDragStart(idx, $event)"
+                />
+              </div>
             </div>
           </div>
         </section>
@@ -313,8 +413,23 @@ onMounted(async () => {
         </section>
 
         <!-- 快捷短语面板 -->
-        <section v-else class="flex-1 overflow-hidden">
+        <section v-else-if="activeMainTab === 'phrases'" class="flex-1 overflow-hidden">
           <QuickPhrasesPanel />
+        </section>
+
+        <!-- 代码片段面板 -->
+        <section v-else-if="activeMainTab === 'snippets'" class="flex-1 overflow-hidden">
+          <CodeSnippetsPanel />
+        </section>
+
+        <!-- 过滤规则面板 -->
+        <section v-else-if="activeMainTab === 'filter'" class="flex-1 overflow-hidden">
+          <FilterRulesPanel />
+        </section>
+
+        <!-- 插件面板 -->
+        <section v-else-if="activeMainTab === 'plugins'" class="flex-1 overflow-hidden">
+          <PluginsPanel />
         </section>
 
         <!-- 设置面板 -->
@@ -327,13 +442,16 @@ onMounted(async () => {
           { key: 'clipboard', label: '剪贴板', icon: 'M3 3h18v18H3zM9 3v18' },
           { key: 'express', label: '表情', icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01' },
           { key: 'phrases', label: '短语', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zM14 2v6h6M16 13H8M16 17H8M10 9H8' },
+          { key: 'snippets', label: '代码', icon: 'M16 18l6-6-6-6M8 6l-6 6 6 6' },
+          { key: 'filter', label: '过滤', icon: 'M3 4h18l-7 8.5V18l-4 2v-7.5L3 4z' },
+          { key: 'plugins', label: '插件', icon: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5' },
         ]" :key="tab.key" @click="activeMainTab = tab.key as any; focusedIndex = -1"
-          class="flex-1 h-full flex items-center justify-center gap-1.5 text-xs transition-colors"
+          class="flex-1 h-full flex items-center justify-center gap-1 text-xs transition-colors"
           :class="activeMainTab === tab.key ? 'text-[var(--theme-color)] font-medium' : 'text-gray-400 hover:text-gray-600'">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path :d="tab.icon" />
           </svg>
-          {{ tab.label }}
+          <span class="hidden sm:inline">{{ tab.label }}</span>
         </button>
       </footer>
     </div>
@@ -384,5 +502,36 @@ onMounted(async () => {
           class="w-full py-2 text-sm rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity">复制结果</button>
       </div>
     </div>
+
+    <!-- 图片预览大图 -->
+    <ImageViewer
+      :visible="imageViewerVisible"
+      :image-url="imageViewerUrl"
+      :image-name="imageViewerName"
+      @close="closeImageViewer"
+    />
+
+    <!-- 复制通知 -->
+    <CopyNotification
+      :visible="copyNotifyVisible"
+      :message="copyNotifyMessage"
+      :type="copyNotifyType"
+    />
   </div>
 </template>
+
+<style scoped>
+/* 拖拽排序样式 */
+.clipboard-item-wrapper {
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.clipboard-item-wrapper.dragging-item {
+  opacity: 0.4;
+  transform: scale(0.98);
+}
+
+.clipboard-item-wrapper.drop-target {
+  box-shadow: 0 -2px 0 0 var(--theme-color, #8b5cf6);
+}
+</style>

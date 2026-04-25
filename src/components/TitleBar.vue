@@ -21,7 +21,7 @@ const close = async () => {
   >
     <div class="flex items-center gap-2">
       <span class="text-xs font-medium text-gray-600 dark:text-gray-300">
-        📋 Clipboard Manager
+        📋 EchoClip
       </span>
     </div>
     <div class="titlebar-no-drag flex items-center gap-1">

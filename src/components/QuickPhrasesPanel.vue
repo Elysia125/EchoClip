@@ -58,7 +58,7 @@ const filteredItems = computed(() => {
 async function loadPhrases() {
   try {
     const dataDir = await appDataDir();
-    const filePath = `${dataDir}quick_phrases.json`;
+    const filePath = `${dataDir}/quick_phrases.json`;
     if (await exists(filePath)) {
       const content = await readTextFile(filePath);
       const data = JSON.parse(content);
@@ -75,7 +75,7 @@ async function loadPhrases() {
 async function savePhrases() {
   try {
     const dataDir = await appDataDir();
-    const filePath = `${dataDir}quick_phrases.json`;
+    const filePath = `${dataDir}/quick_phrases.json`;
     await writeTextFile(filePath, JSON.stringify(items.value, null, 2));
   } catch (e) {
     console.error("[QuickPhrases] 保存失败:", e);

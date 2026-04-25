@@ -6,11 +6,30 @@ import { enable, disable } from "@tauri-apps/plugin-autostart";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile, readTextFile } from "@tauri-apps/plugin-fs";
 import { exportHistory, importHistory } from "../composables/useDatabase";
+import { useCustomCss } from "../composables/useCustomCss";
 
 const {
   config, setThemeColor, setDarkMode, setBackgroundImage, clearBackgroundImage,
   setBgOpacity, setShortcutKey, setAutoStart, setAutoCleanupDays
 } = useSettings();
+const { customCss, saveCustomCss, clearCustomCss } = useCustomCss();
+
+const customCssEditor = ref(customCss.value);
+const showCssEditor = ref(false);
+const showCssHelp = ref(false);
+
+// 同步编辑器内容与状态
+watch(customCss, (val) => { customCssEditor.value = val; });
+
+async function handleSaveCss() {
+  await saveCustomCss(customCssEditor.value);
+  showCssEditor.value = false;
+}
+async function handleClearCss() {
+  await clearCustomCss();
+  customCssEditor.value = "";
+  showCssEditor.value = false;
+}
 
 const isCapturingShortcut = ref(false);
 const capturedShortcut = ref("");
@@ -53,7 +72,15 @@ async function handleAutoStartToggle(val: boolean) {
     }
     await setAutoStart(val);
   } catch (e) {
-    console.error("自启动设置失败:", e);
+    console.warn("[Settings] 自启动设置失败:", e);
+    // dev 模式下没有真正的 exe，autostart 会报 os error 2，属于正常现象
+    const msg = String(e);
+    if (msg.includes("os error 2") || msg.includes("找不到指定的文件")) {
+      alert("自启动功能仅在打包后的应用中可用，开发模式下无法设置。");
+      await setAutoStart(false);
+    } else {
+      alert(`自启动设置失败: ${e}`);
+    }
   }
 }
 
@@ -419,5 +446,162 @@ async function handleImport() {
         </button>
       </div>
     </div>
+
+    <!-- 自定义 CSS -->
+    <div class="mb-6">
+      <div class="flex items-center justify-between mb-2">
+        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">🎨 自定义 CSS</label>
+        <button
+          @click="showCssHelp = true"
+          class="px-2 py-0.5 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+        >
+          📖 帮助
+        </button>
+      </div>
+      <p class="text-xs text-gray-400 mb-2">通过自定义 CSS 深度定制界面外观</p>
+      <div v-if="!showCssEditor" class="flex gap-2">
+        <button
+          @click="showCssEditor = true"
+          class="flex-1 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+        >
+          {{ customCss ? '✏️ 编辑 CSS' : '➕ 添加 CSS' }}
+        </button>
+        <button
+          v-if="customCss"
+          @click="handleClearCss"
+          class="py-2 px-3 text-xs rounded-lg border border-red-200 dark:border-red-800 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+        >
+          清除
+        </button>
+      </div>
+      <div v-else class="space-y-2">
+        <textarea
+          v-model="customCssEditor"
+          rows="8"
+          placeholder="/* 输入自定义 CSS 样式 */&#10;/* 示例：修改列表项间距 */&#10;/* .clipboard-item { padding: 8px; } */"
+          class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 focus:outline-none focus:border-[var(--theme-color)] resize-none"
+        />
+        <div class="flex gap-2">
+          <button
+            @click="showCssEditor = false"
+            class="flex-1 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+          >
+            取消
+          </button>
+          <button
+            @click="handleSaveCss"
+            class="flex-1 py-1.5 text-xs rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity"
+          >
+            💾 保存并应用
+          </button>
+        </div>
+      </div>
+      <div v-if="customCss && !showCssEditor" class="mt-2 p-2 bg-gray-50 dark:bg-gray-900 rounded-lg max-h-20 overflow-y-auto">
+        <pre class="text-xs font-mono text-gray-500 dark:text-gray-400 whitespace-pre-wrap">{{ customCss.substring(0, 200) }}{{ customCss.length > 200 ? '...' : '' }}</pre>
+      </div>
+    </div>
+
+    <!-- CSS 帮助文档弹窗 -->
+    <Teleport to="body">
+      <div v-if="showCssHelp" class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/30 backdrop-blur-sm">
+        <div class="w-[500px] max-h-[80%] bg-white dark:bg-gray-800 rounded-xl shadow-2xl flex flex-col">
+          <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
+            <h3 class="text-sm font-semibold text-gray-800 dark:text-gray-200">📖 自定义 CSS 帮助</h3>
+            <button @click="showCssHelp = false"
+              class="w-6 h-6 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-700">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M6 18L18 6M6 6L18 18" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+          <div class="flex-1 overflow-y-auto p-4 space-y-4 text-sm text-gray-700 dark:text-gray-300">
+            <!-- 简介 -->
+            <div>
+              <h4 class="font-semibold text-gray-800 dark:text-gray-200 mb-2">📌 什么是自定义 CSS？</h4>
+              <p class="text-xs">CSS（层叠样式表）是控制网页外观的语言。通过自定义 CSS，你可以深度定制剪贴板管理器的界面外观——修改颜色、字号、间距、圆角、阴影等几乎所有视觉元素。</p>
+            </div>
+
+            <!-- 常用选择器 -->
+            <div>
+              <h4 class="font-semibold text-gray-800 dark:text-gray-200 mb-2">🎯 常用 CSS 选择器</h4>
+              <p class="text-xs mb-2">以下是可以用来修改界面元素的选择器：</p>
+              <div class="space-y-1">
+                <div class="p-2 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                  <code class="text-xs text-blue-600 dark:text-blue-400">.clipboard-list</code>
+                  <span class="text-xs text-gray-400 ml-2">— 剪贴板列表容器</span>
+                </div>
+                <div class="p-2 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                  <code class="text-xs text-blue-600 dark:text-blue-400">.clipboard-item-wrapper</code>
+                  <span class="text-xs text-gray-400 ml-2">— 每个剪贴板条目</span>
+                </div>
+                <div class="p-2 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                  <code class="text-xs text-blue-600 dark:text-blue-400">.clipboard-item-wrapper:hover</code>
+                  <span class="text-xs text-gray-400 ml-2">— 条目悬停状态</span>
+                </div>
+                <div class="p-2 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                  <code class="text-xs text-blue-600 dark:text-blue-400">header</code>
+                  <span class="text-xs text-gray-400 ml-2">— 搜索栏/工具栏</span>
+                </div>
+                <div class="p-2 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                  <code class="text-xs text-blue-600 dark:text-blue-400">footer</code>
+                  <span class="text-xs text-gray-400 ml-2">— 底部 Tab 栏</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- CSS 变量 -->
+            <div>
+              <h4 class="font-semibold text-gray-800 dark:text-gray-200 mb-2">🎨 CSS 变量</h4>
+              <p class="text-xs mb-2">你可以覆盖这些全局变量来快速改变外观：</p>
+              <pre class="text-xs p-3 bg-gray-50 dark:bg-gray-900 rounded-lg overflow-x-auto whitespace-pre-wrap">:root {
+  --theme-color: #8b5cf6;   /* 主题色 */
+}</pre>
+            </div>
+
+            <!-- 示例 -->
+            <div>
+              <h4 class="font-semibold text-gray-800 dark:text-gray-200 mb-2">💡 示例</h4>
+              <p class="text-xs mb-2 text-gray-500">示例1：增大列表项间距</p>
+              <pre class="text-xs p-3 bg-gray-50 dark:bg-gray-900 rounded-lg overflow-x-auto whitespace-pre-wrap">.clipboard-item-wrapper {
+  padding: 12px 16px !important;
+  margin-bottom: 4px;
+}</pre>
+              <p class="text-xs mt-3 mb-2 text-gray-500">示例2：圆角卡片风格</p>
+              <pre class="text-xs p-3 bg-gray-50 dark:bg-gray-900 rounded-lg overflow-x-auto whitespace-pre-wrap">.clipboard-item-wrapper {
+  border-radius: 12px !important;
+  border: 1px solid rgba(0,0,0,0.05) !important;
+  margin: 4px 8px !important;
+  border-bottom: none !important;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06) !important;
+}</pre>
+              <p class="text-xs mt-3 mb-2 text-gray-500">示例3：搜索栏字体加粗</p>
+              <pre class="text-xs p-3 bg-gray-50 dark:bg-gray-900 rounded-lg overflow-x-auto whitespace-pre-wrap">header input {
+  font-weight: 600;
+  font-size: 14px;
+}</pre>
+              <p class="text-xs mt-3 mb-2 text-gray-500">示例4：自定义主题色渐变</p>
+              <pre class="text-xs p-3 bg-gray-50 dark:bg-gray-900 rounded-lg overflow-x-auto whitespace-pre-wrap">:root {
+  --theme-color: linear-gradient(135deg, #667eea, #764ba2);
+}</pre>
+            </div>
+
+            <!-- 提示 -->
+            <div class="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg">
+              <h4 class="font-semibold text-amber-700 dark:text-amber-300 mb-1">💡 提示</h4>
+              <ul class="text-xs space-y-1 text-amber-600 dark:text-amber-400">
+                <li>• 使用 <code class="bg-amber-100 dark:bg-amber-800/50 px-1 rounded">!important</code> 确保覆盖默认样式</li>
+                <li>• 修改后点击「保存并应用」即时预览效果</li>
+                <li>• 可以通过浏览器开发者工具（F12）检查元素，找到更精确的选择器</li>
+                <li>• 如果样式出错，点击「清除」即可恢复默认</li>
+              </ul>
+            </div>
+          </div>
+          <div class="p-4 border-t border-gray-200 dark:border-gray-700">
+            <button @click="showCssHelp = false"
+              class="w-full py-2 text-sm rounded-lg bg-[var(--theme-color)] text-white hover:opacity-90 transition-opacity">知道了</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

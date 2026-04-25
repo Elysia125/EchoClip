@@ -231,7 +231,7 @@ pub fn run() {
             // 构建系统托盘（唯一托盘，不由配置文件创建）
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Clipboard Manager")
+                .tooltip("EchoClip")
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {

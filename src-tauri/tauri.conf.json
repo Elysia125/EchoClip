@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Clipboard Manager",
+  "productName": "EchoClip",
   "version": "0.1.0",
   "identifier": "org.xing.clipboard",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Clipboard Manager",
+        "title": "EchoClip",
         "width": 800,
         "height": 600,
         "decorations": false,
